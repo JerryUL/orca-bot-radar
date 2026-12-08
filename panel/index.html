@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        --run: #2f9e5b;
+        --need: #d98a1c;
+        --idle: color-mix(in srgb, var(--orca-muted-foreground) 55%, transparent);
+        --err: var(--orca-destructive, #d64545);
+      }
+      html.dark {
+        --run: #4cc47e;
+        --need: #f0a63a;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 14px 12px 20px;
+        font: 13px/1.45 var(--orca-font-sans, system-ui, -apple-system, 'PingFang SC', sans-serif);
+        color: var(--orca-foreground);
+        background: var(--orca-background);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* header: title, chats-per-bot picker, fold all, last update */
+      header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 12px; }
+      h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+      .tools { display: flex; align-items: center; gap: 10px; }
+      .meta { color: var(--orca-muted-foreground); font-size: 11.5px; white-space: nowrap; }
+      .limit { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--orca-muted-foreground); }
+      .limit input[hidden] { display: none; }
+      .limit select, .limit input {
+        font: inherit; font-size: 11.5px; color: var(--orca-foreground); background-color: var(--orca-card);
+        border: 1px solid var(--orca-input, var(--orca-border)); border-radius: 6px;
+      }
+      .limit select {
+        -webkit-appearance: none; appearance: none; width: 44px; padding: 1px 15px 1px 6px; cursor: pointer;
+        background-image: linear-gradient(45deg, transparent 50%, var(--orca-muted-foreground) 50%),
+          linear-gradient(135deg, var(--orca-muted-foreground) 50%, transparent 50%);
+        background-position: right 8px top 55%, right 5px top 55%; background-size: 3px 3px, 3px 3px; background-repeat: no-repeat;
+      }
+      .limit input { width: 46px; padding: 1px 2px; text-align: center; -moz-appearance: textfield; }
+      .limit input::-webkit-inner-spin-button { opacity: .6; }
+      .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0;
+        border-radius: 6px; background: none; color: var(--orca-muted-foreground); cursor: pointer; }
+      .icon-btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+      .icon-btn:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 1px; }
+      .icon-btn svg { width: 15px; height: 15px; }
+
+      .summary { display: flex; gap: 14px; padding: 0 4px 14px; color: var(--orca-muted-foreground); font-size: 12px; }
+      .summary span { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+      .summary b { color: var(--orca-foreground); font-weight: 600; }
+      .notice { margin: 0 4px 12px; padding: 8px 10px; border-radius: var(--orca-radius, 8px); font-size: 12px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
+      .notice.err { color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); }
+      .empty { padding: 40px 8px; text-align: center; color: var(--orca-muted-foreground); }
+
+      /* a bot card and its chat rows */
+      .bot { background: var(--orca-card); color: var(--orca-card-foreground); border: 1px solid var(--orca-border);
+        border-radius: calc(var(--orca-radius, 8px) + 2px); margin-bottom: 10px; overflow: hidden; }
+      .row { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; user-select: none; }
+      .row[draggable="true"] { cursor: grab; }
+      .row:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+      .row:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: -2px; }
+      .row-main { min-width: 0; }
+      .bot-head { padding: 11px 12px; }
+      .bot-head .name { font-weight: 600; font-size: 13.5px; }
+      .chats { border-top: 1px solid var(--orca-border); padding: 4px 0; }
+      .chat { padding: 6px 12px; }
+      .chat .title { font-size: 12.5px; }
+      .chat.idle .title { color: var(--orca-muted-foreground); }
+      .title, .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+      .sub { color: var(--orca-muted-foreground); font-size: 11.5px; }
+      .right { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+      .row:hover .sub, .row:hover .chat-time { color: inherit; opacity: 0.75; }
+      .home-mark { font-size: 10.5px; color: var(--orca-muted-foreground); border: 1px solid var(--orca-border); border-radius: 4px; padding: 0 4px; margin-right: 6px; vertical-align: 1px; }
+      .collapse-btn { background: none; border: 0; color: var(--orca-muted-foreground); cursor: pointer; padding: 0 2px; font: inherit; }
+      .chev { width: 12px; height: 12px; transition: transform 0.15s; color: var(--orca-muted-foreground); }
+      .collapsed .chev { transform: rotate(-90deg); }
+      .collapsed .chats { display: none; }
+      .more-bar { display: flex; gap: 2px; padding-left: 22px; }
+      .more { background: none; border: 0; cursor: pointer; padding: 6px 8px 8px 12px; font: inherit; font-size: 12px; color: var(--orca-muted-foreground); }
+      .more:hover { color: var(--orca-foreground); }
+
+      /* status dots, tags and words */
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); justify-self: center; }
+      .running > .dot, .dot.running { background: var(--run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 22%, transparent); animation: pulse 1.8s ease-in-out infinite; }
+      .needs-you > .dot, .dot.needs-you { background: var(--need); box-shadow: 0 0 0 3px color-mix(in srgb, var(--need) 22%, transparent); }
+      @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--run) 8%, transparent); } }
+      @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
+      .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px;
+        background: var(--orca-muted); color: var(--orca-muted-foreground); }
+      .tag svg { width: 11px; height: 11px; }
+      .tag.run { color: var(--run); background: color-mix(in srgb, var(--run) 13%, transparent); }
+      .tag.need { color: var(--need); background: color-mix(in srgb, var(--need) 14%, transparent); }
+      .state-text { font-size: 11.5px; }
+      .running .state-text { color: var(--run); }
+      .needs-you .state-text { color: var(--need); }
+      .idle .state-text { color: var(--orca-muted-foreground); }
+
+      /* question card, after Bot Inbox: bold question, replies in one tinted card, recommended starred */
+      .ask { margin: 2px 12px 10px 34px; }
+      .ask-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 0 6px; border: 0; background: none;
+        font: inherit; font-size: 11.5px; color: var(--orca-muted-foreground); cursor: pointer; text-align: left; }
+      .ask-head:hover { color: var(--orca-foreground); }
+      .ask-head .chev { flex: none; }
+      .ask.folded .chev { transform: rotate(-90deg); }
+      .ask.folded .ask-body { display: none; }
+      .ask-head .ih { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ask-head .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--need); flex: none; }
+      .ask-q { margin: 2px 0 7px; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+      .qn { color: var(--orca-muted-foreground); font-weight: 500; margin-right: 4px; }
+      .replies { margin: 0 0 8px; padding: 6px; list-style: none; border: 1px solid var(--orca-border); border-radius: 10px;
+        background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); }
+      .reply { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 8px; border: 0;
+        border-radius: 6px; background: none; color: var(--orca-foreground); text-align: left; font: inherit; font-size: 12.5px; cursor: pointer; }
+      .reply:hover { background: color-mix(in srgb, var(--orca-foreground) 6%, transparent); }
+      .reply.rec { background: var(--orca-muted); }
+      .reply:focus-visible, .own:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 1px; }
+      .reply .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .reply.other { cursor: text; }
+      .k { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 4px;
+        border: 1px solid var(--orca-border); border-radius: 4px; color: var(--orca-muted-foreground); font-size: 10.5px; line-height: 1; }
+      .star { display: inline-flex; color: var(--need); }
+      .star svg { width: 13px; height: 13px; fill: currentColor; }
+      .own { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; background: none; outline: none; color: var(--orca-foreground); font: inherit; font-size: 12.5px; }
+      .own::placeholder { color: var(--orca-muted-foreground); }
+      .answered { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 12px; color: var(--orca-muted-foreground); }
+      .answered.upcoming { opacity: .7; }
+      .answered .aq { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .answered .ar { color: var(--orca-foreground); font-weight: 500; }
+      .pending { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--orca-muted-foreground); }
+      .pending b { color: var(--orca-foreground); font-weight: 500; }
+      .q-sent { font-size: 12px; color: var(--run); }
+      .q-foot { display: flex; gap: 12px; margin-top: 6px; }
+      .q-link { background: none; border: 0; padding: 0; font: inherit; font-size: 11.5px; cursor: pointer; color: var(--orca-muted-foreground); text-decoration: underline; text-underline-offset: 2px; }
+      .q-link:hover { color: var(--orca-foreground); }
+
+      /* dragging to reorder */
+      .dragging { opacity: .45; }
+      .drop-before { box-shadow: inset 0 2px 0 var(--orca-ring); }
+      .drop-after { box-shadow: inset 0 -2px 0 var(--orca-ring); }
+      section.bot.drop-before { box-shadow: 0 -3px 0 var(--orca-ring); }
+      section.bot.drop-after { box-shadow: 0 3px 0 var(--orca-ring); }
+
+      .toast { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 9px 12px; border-radius: var(--orca-radius, 8px);
+        font-size: 12px; background: var(--orca-popover); color: var(--orca-popover-foreground); border: 1px solid var(--orca-border);
+        box-shadow: 0 6px 20px rgba(0,0,0,.18); opacity: 0; transform: translateY(6px); transition: .18s; pointer-events: none; }
+      .toast.show { opacity: 1; transform: none; }
+      .toast.ok { border-color: color-mix(in srgb, var(--run) 50%, transparent); }
+      .toast.bad { border-color: color-mix(in srgb, var(--err) 60%, transparent); color: var(--err); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 id="title"></h1>
+      <span class="tools">
+        <label class="limit" id="limitLabel"><span id="showWord"></span><select id="limit"></select><input type="number" id="limitCustom" min="1" max="99" step="1" inputmode="numeric" hidden /></label>
+        <button class="icon-btn" id="foldAll"></button>
+        <span class="meta" id="updated"></span>
+      </span>
+    </header>
+    <div class="summary" id="summary"></div>
+    <div id="notice"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <main id="list"><div class="empty" id="loading"></div></main>
+
+    <script>
+      // ---------------------------------------------------------------------------------------
+      // Words. The interface follows Orca's language: Chinese for zh-*, English otherwise.
+
+      const LANG = /^zh/i.test((window.orca && orca.locale) || navigator.language || '') ? 'zh' : 'en'
+      const STR = {
+        zh: {
+          title: 'Bot 雷达', show: '显示', showTip: '每个 bot 显示几个对话，其余折叠到「更多」里',
+          all: '全部', custom: '自定义…', number: '数字', loading: '正在读取各个 bot…', loadingShort: '读取中…',
+          running: '运行中', needs: '需要你', idle: '空闲',
+          justNow: '刚刚', minAgo: (n) => n + ' 分钟前', hourAgo: (n) => n + ' 小时前', dayAgo: (n) => n + ' 天前',
+          date: (t) => t.getMonth() + 1 + '月' + t.getDate() + '日',
+          workersTip: (n) => n + ' 个 worker 运行中', needsTip: (n) => n + ' 件事需要你',
+          replying: '正在回复', workersRunning: (n) => n + ' 个 worker 运行中',
+          decide: (n) => n + ' 件事需要你决定', handle: '等待你处理',
+          waitsOn: '需要你决定', sentTo: (b) => '回答已发给 ' + b + '，它读到后这里会消失',
+          change: '改', star: '推荐', other: '其他…（写下你的回答，回车提交）', otherLabel: '其他回答',
+          leaves: (x) => x + ' 几秒后发出', answer: '回答', undo: '撤销', openChat: '打开对话',
+          quote: (x) => '「' + x + '」',
+          submitted: '回答已提交', notSent: (e) => '没有提交：' + e, unknown: '未知原因',
+          home: '主对话', openChatTip: '点击打开这个对话；拖动可以调整顺序',
+          openHomeTip: (b) => '点击打开 ' + b + ' 的主对话；拖动可以调整顺序',
+          refreshFailed: (e) => '刷新失败：' + e + '，显示的是上一次的结果。', partial: (n) => '有 ' + n + ' 项数据没读到，结果可能不全。',
+          noBots: '还没有 bot', untitled: '未命名对话', showMore: '更多', showLess: '收起',
+          paused: '已暂停', chats: (n) => n + ' 个对话', expand: '展开对话', collapse: '收起对话',
+          collapseAll: '全部折叠', expandAll: '全部展开', updated: (a) => a + '更新', autoRefresh: '每 5 秒自动刷新',
+          unknownError: '未知错误', cantRead: (e) => '读不到数据：' + e, renderError: (e) => '显示出错：' + e,
+          cantOpen: '打不开这个对话', cantOpenWhy: (e) => '打不开这个对话：' + e,
+          err: { stale: '这件事已经不需要你回答了', replaced: '问题已经换了，请看新的问题再回答', empty: '还没有选或写回答', badItem: '事项编号不对' }
+        },
+        en: {
+          title: 'Bot Radar', show: 'Show', showTip: 'Chats shown per bot; the rest fold under "More"',
+          all: 'All', custom: 'Custom…', number: 'Number', loading: 'Reading your bots…', loadingShort: 'Loading…',
+          running: 'Running', needs: 'Needs you', idle: 'Idle',
+          justNow: 'just now', minAgo: (n) => n + 'm ago', hourAgo: (n) => n + 'h ago', dayAgo: (n) => n + 'd ago',
+          date: (t) => t.toLocaleDateString('en', { month: 'short', day: 'numeric' }),
+          workersTip: (n) => n + (n === 1 ? ' worker running' : ' workers running'), needsTip: (n) => n + (n === 1 ? ' item needs you' : ' items need you'),
+          replying: 'Replying', workersRunning: (n) => n + (n === 1 ? ' worker running' : ' workers running'),
+          decide: (n) => n + (n === 1 ? ' decision waits for you' : ' decisions wait for you'), handle: 'Waiting for you',
+          waitsOn: 'Needs your answer', sentTo: (b) => 'Sent to ' + b + '; this goes away once it reads it',
+          change: 'Change', star: 'Recommended', other: 'Other… (type your answer, Enter to send)', otherLabel: 'Your own answer',
+          leaves: (x) => x + ' sends in a few seconds', answer: 'Your answer', undo: 'Undo', openChat: 'Open chat',
+          quote: (x) => '"' + x + '"',
+          submitted: 'Answer sent', notSent: (e) => 'Not sent: ' + e, unknown: 'unknown reason',
+          home: 'Home chat', openChatTip: 'Click to open this chat; drag to reorder',
+          openHomeTip: (b) => 'Click to open ' + b + "'s Home chat; drag to reorder",
+          refreshFailed: (e) => 'Refresh failed: ' + e + '. Showing the last result.', partial: (n) => n + ' sources could not be read; this may be incomplete.',
+          noBots: 'No bots yet', untitled: 'Untitled chat', showMore: 'More', showLess: 'Less',
+          paused: 'paused', chats: (n) => n + (n === 1 ? ' chat' : ' chats'), expand: 'Expand chats', collapse: 'Collapse chats',
+          collapseAll: 'Collapse all', expandAll: 'Expand all', updated: (a) => 'Updated ' + a, autoRefresh: 'Refreshes every 5 seconds',
+          unknownError: 'unknown error', cantRead: (e) => 'Could not read data: ' + e, renderError: (e) => 'Display error: ' + e,
+          cantOpen: 'Could not open this chat', cantOpenWhy: (e) => 'Could not open this chat: ' + e,
+          err: { stale: 'This no longer needs your answer', replaced: 'The question changed; read the new one first', empty: 'Pick or write an answer first', badItem: 'Bad item number' }
+        }
+      }
+      const T = STR[LANG]
+      const STATE_LABEL = { running: T.running, 'needs-you': T.needs, idle: T.idle }
+      const errText = (r) => (r && r.code && T.err[r.code]) || (r && r.error) || T.unknown
+
+      const svg = (body, attrs = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"') =>
+        `<svg viewBox="0 0 24 24" ${attrs}>${body}</svg>`
+      const ICON = {
+        worker: svg('<path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>'),
+        bell: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+        chev: svg('<path d="m6 9 6 6 6-6"/>', 'class="chev" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"'),
+        star: svg('<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/>', ''),
+        fold: svg('<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>'),
+        unfold: svg('<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>')
+      }
+
+      const $ = (id) => document.getElementById(id)
+      const esc = (s) =>
+        String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+      function ago(ms) {
+        if (!ms) return ''
+        const s = Math.max(0, (Date.now() - ms) / 1000)
+        if (s < 45) return T.justNow
+        if (s < 3600) return T.minAgo(Math.round(s / 60))
+        if (s < 86400) return T.hourAgo(Math.round(s / 3600))
+        const d = Math.round(s / 86400)
+        return d < 7 ? T.dayAgo(d) : T.date(new Date(ms))
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // State
+
+      const REFRESH_MS = 5000
+      const UNDO_MS = 4000
+      const PRESETS = [3, 5, 8, 10]
+
+      let board = null
+      let lastError = null
+      // Saved in the plugin's own storage, so they survive Orca restarts.
+      let collapsed = new Set() // bot ids folded
+      let limit = 5 // chats shown per bot; 0 = all
+      let botOrder = [] // bot ids, as the person arranged them
+      let chatOrder = {} // bot id -> chat ids
+      let foldedQuestions = new Set() // question cards folded (item:event)
+      // This panel run only.
+      const pages = new Map() // bot id -> pages of `limit` chats shown
+      const drafts = new Map() // question key -> { picks: {i: label}, typed: {i: text} }
+      const pending = new Map() // question key -> { timer }: sends after UNDO_MS unless undone
+      const sent = new Set() // question keys answered
+      let dragging = null // { kind: 'bot' | 'chat', id, bot }
+
+      async function loadPrefs() {
+        const get = (k) => orca.storage.get(k).catch(() => null)
+        const [c, l, bo, co, fq] = await Promise.all(['collapsed', 'chatLimit', 'botOrder', 'chatOrder', 'foldedQuestions'].map(get))
+        if (Array.isArray(c)) collapsed = new Set(c)
+        if (typeof l === 'number' && l >= 0) limit = l
+        if (Array.isArray(bo)) botOrder = bo
+        if (co && typeof co === 'object' && !Array.isArray(co)) chatOrder = co
+        if (Array.isArray(fq)) foldedQuestions = new Set(fq)
+        fillLimit()
+      }
+      const save = (key, value) => orca.storage.set(key, value).catch(() => {})
+      const saveView = () => {
+        save('collapsed', [...collapsed])
+        save('chatLimit', limit)
+      }
+      const saveOrder = () => {
+        save('botOrder', botOrder)
+        save('chatOrder', chatOrder)
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // Chats-per-bot picker: presets, All, and Custom… (a number box in its place)
+
+      function fillLimit() {
+        const opts = PRESETS.map((n) => [String(n), String(n)])
+        if (limit && !PRESETS.includes(limit)) opts.push([String(limit), String(limit)])
+        opts.sort((x, y) => Number(x[0]) - Number(y[0]))
+        opts.push(['0', T.all], ['custom', T.custom])
+        const sel = $('limit')
+        sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')
+        sel.value = String(limit)
+        sel.style.width = limit ? '' : LANG === 'zh' ? '54px' : '50px'
+        sel.hidden = false
+        $('limitCustom').hidden = true
+      }
+      function setLimit(n) {
+        limit = Number.isFinite(n) && n > 0 ? Math.min(Math.round(n), 99) : 0
+        saveView()
+        fillLimit()
+        render()
+      }
+      function commitCustom() {
+        const c = $('limitCustom')
+        if (c.hidden) return
+        const n = Number(c.value)
+        if (c.value.trim() && Number.isFinite(n) && n >= 1) setLimit(n)
+        else fillLimit()
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // Rendering
+
+      /** Rows the person placed come in their order; rows never placed (new ones) come first. */
+      function arrange(rows, order) {
+        if (!order || !order.length) return rows
+        const at = new Map(order.map((id, i) => [id, i]))
+        return [...rows.filter((r) => !at.has(r.id)), ...rows.filter((r) => at.has(r.id)).sort((a, b) => at.get(a.id) - at.get(b.id))]
+      }
+
+      function tags(x) {
+        let h = ''
+        if (x.workers > 0) h += `<span class="tag run" title="${esc(T.workersTip(x.workers))}">${ICON.worker}${x.workers}</span>`
+        if (x.needsYou > 0) h += `<span class="tag need" title="${esc(T.needsTip(x.needsYou))}">${ICON.bell}${x.needsYou}</span>`
+        return h
+      }
+
+      function chatSub(c) {
+        if (c.state === 'running') {
+          const parts = []
+          if (c.replying) parts.push(T.replying)
+          if (c.workers > 0) parts.push(T.workersRunning(c.workers))
+          return parts.join(' · ')
+        }
+        if (c.state === 'needs-you') return c.questions.length ? T.decide(c.questions.length) : T.handle
+        return ''
+      }
+
+      const qkey = (q) => q.itemNumber + ':' + q.eventId
+      function draftOf(key) {
+        if (!drafts.has(key)) drafts.set(key, { picks: {}, typed: {} })
+        return drafts.get(key)
+      }
+      const recommendedFirst = (opts) => [...opts.filter((o) => o.recommended), ...opts.filter((o) => !o.recommended)]
+
+      /** One item waiting on the owner. Questions open one at a time; answered ones fold to a line. */
+      function questionCard(b, c, q) {
+        const key = qkey(q)
+        const d = draftOf(key)
+        const head = `<button class="ask-head" data-fold="${esc(key)}" aria-expanded="${!foldedQuestions.has(key)}">
+            ${ICON.chev}<span class="need-dot"></span><span class="ih">${esc(T.waitsOn)} · ${esc(q.itemTitle)}</span></button>`
+        let body
+        if (sent.has(key)) {
+          body = `<div class="q-sent">${esc(T.sentTo(b.name))}</div>`
+        } else {
+          const many = q.decisions.length > 1
+          const open = q.decisions.findIndex((_, i) => !d.picks[i])
+          body = q.decisions
+            .map((dec, i) => {
+              const n = many ? `<span class="qn">${i + 1}.</span>` : ''
+              if (d.picks[i]) {
+                const change = pending.has(key) ? '' : `<button class="q-link" data-change="${i}">${esc(T.change)}</button>`
+                return `<div class="answered"><span class="aq">${n}${esc(dec.question)}</span><span class="ar">${esc(d.picks[i])}</span>${change}</div>`
+              }
+              if (i !== open) return `<div class="answered upcoming"><span class="aq">${n}${esc(dec.question)}</span></div>`
+              const opts = recommendedFirst(dec.options)
+              const replies = opts
+                .map(
+                  (o, at) => `<li><button class="reply ${o.recommended ? 'rec' : ''}" data-pick="${i}" data-label="${esc(o.label)}">
+                    <span class="k">${at + 1}</span><span class="label" title="${esc(o.label)}">${esc(o.label)}</span>
+                    ${o.recommended ? `<span class="star" title="${esc(T.star)}">${ICON.star}</span>` : ''}</button></li>`
+                )
+                .join('')
+              return `<p class="ask-q">${n}${esc(dec.question)}</p>
+                <ol class="replies">${replies}
+                  <li><label class="reply other"><span class="k">${opts.length + 1}</span>
+                    <input class="own" data-own="${i}" maxlength="1000" placeholder="${esc(T.other)}" value="${esc(d.typed[i] || '')}" aria-label="${esc(T.otherLabel)}" /></label></li>
+                </ol>`
+            })
+            .join('')
+          if (pending.has(key)) {
+            const what = q.decisions.length === 1 ? esc(T.quote(d.picks[0])) : esc(T.answer)
+            body += `<div class="pending"><span>${T.leaves(`<b>${what}</b>`)}</span><button class="q-link" data-undo="${esc(key)}">${esc(T.undo)}</button></div>`
+          }
+        }
+        return `<div class="ask ${foldedQuestions.has(key) ? 'folded' : ''}" data-q="${esc(key)}">${head}<div class="ask-body">${body}
+            <div class="q-foot"><button class="q-link" data-bot="${esc(b.name)}" data-open="${esc(c.id)}">${esc(T.openChat)}</button></div></div></div>`
+      }
+
+      function chatRow(b, c) {
+        const title = c.home ? `<span class="home-mark">Home</span><span class="sub">${esc(T.home)}</span>` : esc(c.title || T.untitled)
+        const sub = chatSub(c)
+        return `
+          <div class="row chat ${c.state}" draggable="true" tabindex="0" data-drag="chat" data-id="${esc(c.id)}" data-owner="${esc(b.id)}"
+               data-bot="${esc(b.name)}" data-chat="${esc(c.id)}" title="${esc(T.openChatTip)}">
+            <i class="dot"></i>
+            <div class="row-main">
+              <div class="title">${title}</div>
+              ${sub ? `<div class="sub state-text">${esc(sub)}</div>` : ''}
+            </div>
+            <div class="right">${c.workers > 0 ? tags({ workers: c.workers }) : ''}<span class="sub chat-time">${esc(ago(c.lastActivityAt))}</span></div>
+          </div>${c.questions.map((q) => questionCard(b, c, q)).join('')}`
+      }
+
+      function botCard(b) {
+        const isCollapsed = collapsed.has(b.id)
+        const chats = arrange(b.chats, chatOrder[b.id])
+        const home = chats.find((c) => c.home)
+        // 更多 shows one more page of `limit` chats; 收起 goes back to the first page.
+        const page = pages.get(b.id) || 1
+        const shown = limit ? chats.slice(0, limit * page) : chats
+        const more = shown.length < chats.length ? `<button class="more" data-more="${esc(b.id)}">${esc(T.showMore)}</button>` : ''
+        const less = page > 1 ? `<button class="more" data-less="${esc(b.id)}">${esc(T.showLess)}</button>` : ''
+        const bar = limit && chats.length > limit ? `<div class="more-bar">${more}${less}</div>` : ''
+        const sub = [
+          `<span class="state-text">${STATE_LABEL[b.state]}</span>`,
+          b.paused ? esc(T.paused) : '',
+          esc(T.chats(chats.length)),
+          b.lastActivityAt ? esc(ago(b.lastActivityAt)) : ''
+        ].filter(Boolean).join(' · ')
+        return `
+          <section class="bot ${b.state} ${isCollapsed ? 'collapsed' : ''}" data-bot-id="${esc(b.id)}">
+            <div class="row bot-head ${b.state}" draggable="true" tabindex="0" data-drag="bot" data-id="${esc(b.id)}"
+                 data-bot="${esc(b.name)}" data-chat="${esc(home ? home.id : '')}" title="${esc(T.openHomeTip(b.name))}">
+              <i class="dot"></i>
+              <div class="row-main">
+                <div class="name">${esc(b.name)}</div>
+                <div class="sub">${sub}</div>
+              </div>
+              <div class="right">${tags(b)}<button class="collapse-btn" data-toggle="${esc(b.id)}" title="${esc(isCollapsed ? T.expand : T.collapse)}">${ICON.chev}</button></div>
+            </div>
+            <div class="chats">${shown.map((c) => chatRow(b, c)).join('')}${bar}</div>
+          </section>`
+      }
+
+      function render() {
+        if (!board) return
+        const bots = board.bots
+        const count = (s) => bots.filter((b) => b.state === s).length
+        $('summary').innerHTML = `
+          <span><i class="dot running"></i><b>${count('running')}</b> ${esc(T.running)}</span>
+          <span><i class="dot needs-you"></i><b>${count('needs-you')}</b> ${esc(T.needs)}</span>
+          <span><i class="dot"></i><b>${count('idle')}</b> ${esc(T.idle)}</span>`
+        $('notice').innerHTML = lastError
+          ? `<div class="notice err">${esc(T.refreshFailed(lastError))}</div>`
+          : board.errors.length
+            ? `<div class="notice">${esc(T.partial(board.errors.length))}</div>`
+            : ''
+        $('list').innerHTML = bots.length
+          ? arrange(bots, botOrder).map(botCard).join('')
+          : `<div class="empty">${esc(T.noBots)}</div>`
+        renderFoldAll()
+      }
+
+      /** All bots folded? Then the button unfolds them all; otherwise it folds them all. */
+      function renderFoldAll() {
+        const allFolded = !!board && board.bots.length > 0 && board.bots.every((b) => collapsed.has(b.id))
+        const btn = $('foldAll')
+        btn.innerHTML = allFolded ? ICON.unfold : ICON.fold
+        btn.title = allFolded ? T.expandAll : T.collapseAll
+        btn.setAttribute('aria-label', btn.title)
+        btn.dataset.mode = allFolded ? 'expand' : 'collapse'
+      }
+
+      function renderUpdated() {
+        if (board) $('updated').textContent = T.updated(ago(board.at))
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // Answering
+
+      function findQuestion(key) {
+        for (const b of board.bots) for (const c of b.chats) for (const q of c.questions) if (qkey(q) === key) return q
+        return null
+      }
+
+      /** Records a reply; once every question has one, it sends after UNDO_MS unless undone. */
+      function pick(key, i, label) {
+        const q = findQuestion(key)
+        if (!q) return
+        const d = draftOf(key)
+        d.picks[i] = label
+        if (q.decisions.every((_, j) => d.picks[j])) {
+          const answers = q.decisions.map((dec, j) => ({ question: dec.question, reply: d.picks[j] }))
+          clearTimeout(pending.get(key)?.timer)
+          pending.set(key, { timer: setTimeout(() => sendAnswer(key, q, answers), UNDO_MS) })
+        }
+        render()
+      }
+
+      function undo(key) {
+        clearTimeout(pending.get(key)?.timer)
+        pending.delete(key)
+        const d = draftOf(key)
+        delete d.picks[Math.max(...Object.keys(d.picks).map(Number))]
+        render()
+      }
+
+      async function sendAnswer(key, q, answers) {
+        pending.delete(key)
+        drafts.delete(key)
+        try {
+          const r = await orca.plugin.request('item.answer', { itemNumber: q.itemNumber, eventId: q.eventId, answers, lang: LANG })
+          if (r.ok) sent.add(key)
+          toast(r.ok ? T.submitted : T.notSent(errText(r)), r.ok)
+        } catch (e) {
+          toast(T.notSent((e && (e.message || e.code)) || T.unknown), false)
+        }
+        render()
+      }
+
+      let toastTimer = 0
+      function toast(text, ok) {
+        const t = $('toast')
+        t.textContent = text
+        t.className = 'toast show ' + (ok ? 'ok' : 'bad')
+        clearTimeout(toastTimer)
+        toastTimer = setTimeout(() => (t.className = 'toast'), ok ? 3500 : 6000)
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // Opening a chat
+
+      async function openChat(el, chatId = el.getAttribute('data-chat')) {
+        const bot = el.getAttribute('data-bot')
+        if (!bot || !chatId) return
+        el.style.opacity = '0.6'
+        try {
+          const r = await orca.plugin.request('chat.open', { bot, chatId })
+          if (!r.ok) lastError = T.cantOpenWhy(r.error || '')
+        } catch {
+          lastError = T.cantOpen
+        }
+        el.style.opacity = ''
+        render()
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // Manual order: drag a bot card among bots, or a chat among its own bot's chats
+
+      function move(list, id, targetId, after) {
+        const out = list.filter((x) => x !== id)
+        const i = out.indexOf(targetId)
+        if (i < 0) return list
+        out.splice(after ? i + 1 : i, 0, id)
+        return out
+      }
+      function currentIds(kind, botId) {
+        if (kind === 'bot') return [...document.querySelectorAll('section.bot')].map((el) => el.dataset.botId)
+        const b = board.bots.find((x) => x.id === botId)
+        return b ? arrange(b.chats, chatOrder[botId]).map((c) => c.id) : []
+      }
+      function applyMove(kind, botId, id, targetId, after) {
+        if (kind === 'bot') botOrder = move(currentIds('bot'), id, targetId, after)
+        else chatOrder[botId] = move(currentIds('chat', botId), id, targetId, after)
+        saveOrder()
+        render()
+      }
+      function moveByKey(row, step) {
+        const { drag: kind, id, owner: botId } = row.dataset
+        const ids = currentIds(kind, botId)
+        const i = ids.indexOf(id)
+        const j = i + step
+        if (i < 0 || j < 0 || j >= ids.length) return
+        applyMove(kind, botId, id, ids[j], step > 0)
+        document.querySelector(`[data-drag="${kind}"][data-id="${CSS.escape(id)}"]`)?.focus()
+      }
+      function dropTarget(ev) {
+        if (!dragging) return null
+        const el = dragging.kind === 'bot' ? ev.target.closest('section.bot') : ev.target.closest('.row.chat')
+        if (!el || (dragging.kind === 'chat' && el.dataset.owner !== dragging.bot)) return null
+        const id = dragging.kind === 'bot' ? el.dataset.botId : el.dataset.id
+        if (id === dragging.id) return null
+        const r = el.getBoundingClientRect()
+        return { el, id, after: ev.clientY > r.top + r.height / 2 }
+      }
+      const clearMarks = () =>
+        document.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'))
+      function endDrag() {
+        dragging = null
+        clearMarks()
+        document.querySelectorAll('.dragging').forEach((x) => x.classList.remove('dragging'))
+      }
+
+      // ---------------------------------------------------------------------------------------
+      // Events
+
+      $('list').addEventListener('click', (ev) => {
+        const at = (sel) => ev.target.closest(sel)
+        let el
+        if ((el = at('[data-toggle]'))) {
+          const id = el.dataset.toggle
+          collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id)
+          saveView()
+          render()
+        } else if ((el = at('[data-more]'))) {
+          pages.set(el.dataset.more, (pages.get(el.dataset.more) || 1) + 1)
+          render()
+        } else if ((el = at('[data-less]'))) {
+          pages.delete(el.dataset.less)
+          render()
+        } else if ((el = at('[data-fold]'))) {
+          const k = el.dataset.fold
+          foldedQuestions.has(k) ? foldedQuestions.delete(k) : foldedQuestions.add(k)
+          save('foldedQuestions', [...foldedQuestions])
+          render()
+        } else if ((el = at('[data-pick]'))) {
+          pick(el.closest('[data-q]').dataset.q, el.dataset.pick, el.dataset.label)
+        } else if ((el = at('[data-undo]'))) {
+          undo(el.dataset.undo)
+        } else if ((el = at('[data-change]'))) {
+          delete draftOf(el.closest('[data-q]').dataset.q).picks[el.dataset.change]
+          render()
+        } else if ((el = at('[data-open]'))) {
+          openChat(el, el.dataset.open)
+        } else if ((el = at('.row[data-chat]'))) {
+          openChat(el)
+        }
+      })
+
+      $('list').addEventListener('input', (ev) => {
+        const f = ev.target.closest('[data-own]')
+        if (f) draftOf(f.closest('[data-q]').dataset.q).typed[f.dataset.own] = f.value
+      })
+
+      $('list').addEventListener('keydown', (ev) => {
+        // In an own-answer box, Enter sends what was typed.
+        const own = ev.target.closest('[data-own]')
+        if (own) {
+          if (ev.key !== 'Enter' || ev.isComposing) return
+          ev.preventDefault()
+          const text = own.value.trim()
+          if (!text) return
+          const key = own.closest('[data-q]').dataset.q
+          draftOf(key).typed[own.dataset.own] = ''
+          pick(key, own.dataset.own, text)
+          return
+        }
+        const row = ev.target.closest('.row[data-chat]')
+        if (!row) return
+        // Alt+↑ / Alt+↓ moves the focused row; Enter or Space opens it.
+        if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+          ev.preventDefault()
+          moveByKey(row, ev.key === 'ArrowUp' ? -1 : 1)
+        } else if ((ev.key === 'Enter' || ev.key === ' ') && !ev.target.closest('button')) {
+          ev.preventDefault()
+          openChat(row)
+        }
+      })
+
+      $('list').addEventListener('dragstart', (ev) => {
+        const row = ev.target.closest && ev.target.closest('[data-drag]')
+        if (!row) return
+        dragging = { kind: row.dataset.drag, id: row.dataset.id, bot: row.dataset.owner }
+        ev.dataTransfer.effectAllowed = 'move'
+        try { ev.dataTransfer.setData('text/plain', dragging.id) } catch {}
+        // The drag image is the whole card (a bot) or row (a chat), held where it was taken.
+        const card = dragging.kind === 'bot' ? row.closest('section.bot') : row
+        try {
+          const box = card.getBoundingClientRect()
+          ev.dataTransfer.setDragImage(card, ev.clientX - box.left, ev.clientY - box.top)
+        } catch {}
+        requestAnimationFrame(() => card.classList.add('dragging'))
+      })
+      $('list').addEventListener('dragover', (ev) => {
+        const t = dropTarget(ev)
+        clearMarks()
+        if (!t) return
+        ev.preventDefault()
+        ev.dataTransfer.dropEffect = 'move'
+        t.el.classList.add(t.after ? 'drop-after' : 'drop-before')
+      })
+      $('list').addEventListener('drop', (ev) => {
+        const t = dropTarget(ev)
+        const d = dragging
+        endDrag()
+        if (!t) return
+        ev.preventDefault()
+        applyMove(d.kind, d.bot, d.id, t.id, t.after)
+      })
+      $('list').addEventListener('dragend', endDrag)
+      // A drag released outside the panel may never send dragend: a later move or press ends it.
+      document.addEventListener('pointermove', (ev) => { if (dragging && ev.buttons === 0) endDrag() })
+      document.addEventListener('pointerdown', () => { if (dragging) endDrag() })
+      window.addEventListener('blur', () => { if (dragging) setTimeout(() => dragging && endDrag(), 1500) })
+
+      $('foldAll').addEventListener('click', () => {
+        if (!board) return
+        if ($('foldAll').dataset.mode === 'expand') collapsed.clear()
+        else board.bots.forEach((b) => collapsed.add(b.id))
+        saveView()
+        render()
+      })
+
+      $('limit').addEventListener('change', () => {
+        if ($('limit').value !== 'custom') return setLimit(Number($('limit').value))
+        const c = $('limitCustom')
+        $('limit').hidden = true
+        c.hidden = false
+        c.value = limit ? String(limit) : ''
+        c.focus()
+        c.select()
+      })
+      $('limitCustom').addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); commitCustom() }
+        if (ev.key === 'Escape') { ev.preventDefault(); fillLimit() }
+      })
+      $('limitCustom').addEventListener('blur', commitCustom)
+
+      // ---------------------------------------------------------------------------------------
+      // Refresh loop
+
+      async function refresh() {
+        try {
+          board = await orca.plugin.request('board.get', null, { timeoutMs: 60000 })
+          lastError = null
+        } catch (e) {
+          lastError = (e && (e.message || e.code)) || T.unknownError
+          if (!board) {
+            $('list').innerHTML = `<div class="empty">${esc(T.cantRead(lastError))}</div>`
+            return
+          }
+        }
+        // Not while dragging or typing an answer: redrawing would drop either.
+        const typing = document.activeElement && document.activeElement.matches('[data-own]')
+        try {
+          if (!dragging && !typing) render()
+        } catch (e) {
+          $('notice').innerHTML = `<div class="notice err">${esc(T.renderError(e && e.message))}</div>`
+        }
+        renderUpdated()
+      }
+
+      async function loop() {
+        await refresh()
+        setTimeout(loop, document.hidden ? REFRESH_MS * 4 : REFRESH_MS)
+      }
+
+      document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en'
+      document.title = T.title
+      $('title').textContent = T.title
+      $('showWord').textContent = T.show
+      $('limitLabel').title = T.showTip
+      $('limit').setAttribute('aria-label', T.showTip)
+      $('limitCustom').placeholder = T.number
+      $('limitCustom').setAttribute('aria-label', T.custom)
+      $('updated').textContent = T.loadingShort
+      $('updated').title = T.autoRefresh
+      $('loading').textContent = T.loading
+      setInterval(renderUpdated, 15000)
+      loadPrefs().catch(() => fillLimit()).finally(loop)
+    </script>
+  </body>
+</html>

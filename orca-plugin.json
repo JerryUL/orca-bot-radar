@@ -1,0 +1,39 @@
+{
+  "manifestVersion": 2,
+  "id": "bot-board",
+  "name": "Bot 雷达",
+  "version": "1.0.0",
+  "description": "列出所有 bot 及其对话，显示每个对话的状态。",
+  "author": {
+    "name": "JerryUL",
+    "url": "https://github.com/JerryUL"
+  },
+  "repository": "https://github.com/JerryUL/orca-bot-radar",
+  "license": "MIT",
+  "icon": "docs/images/logo.png",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "bot-board",
+        "title": "Bot 雷达",
+        "icon": {
+          "path": "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 11a1 1 0 1 0 1 1M15 9l5-5",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "panel/index.html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
